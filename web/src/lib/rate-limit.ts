@@ -21,7 +21,7 @@ export async function checkLoginRateLimit(key: string): Promise<RateLimitStatus>
   }
 
   if (now.getTime() - record.windowStart.getTime() > WINDOW_MS) {
-    await prisma.loginAttempt.delete({ where: { key } }).catch(() => undefined);
+    await prisma.loginAttempt.deleteMany({ where: { key } }).catch(() => undefined);
     return { allowed: true, retryAfterSeconds: 0 };
   }
 
@@ -55,5 +55,5 @@ export async function recordFailedLogin(key: string): Promise<RateLimitStatus> {
 }
 
 export async function clearLoginRateLimit(key: string): Promise<void> {
-  await prisma.loginAttempt.delete({ where: { key } }).catch(() => undefined);
+  await prisma.loginAttempt.deleteMany({ where: { key } }).catch(() => undefined);
 }
