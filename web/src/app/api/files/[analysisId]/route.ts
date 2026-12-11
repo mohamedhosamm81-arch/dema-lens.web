@@ -40,7 +40,7 @@ export async function GET(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const file = readScanImage(analysis.imagePath);
+  const file = await readScanImage(analysis.imagePath);
   if (!file) {
     return NextResponse.json({ error: "File missing from storage" }, { status: 404 });
   }

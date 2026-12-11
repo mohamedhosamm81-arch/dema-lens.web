@@ -94,8 +94,8 @@ export interface PdfAnalysisItem {
   predictions: PdfPredictionItem[];
 }
 
-function toImageDataUri(relativePath: string): string | null {
-  const file = readScanImage(relativePath);
+async function toImageDataUri(relativePath: string): Promise<string | null> {
+  const file = await readScanImage(relativePath);
   if (!file) return null;
   return `data:${file.mimeType};base64,${file.buffer.toString("base64")}`;
 }
@@ -104,7 +104,7 @@ export async function buildSingleAnalysisPdf(
   patient: PdfPatientInfo,
   analysis: PdfAnalysisItem,
 ): Promise<Buffer> {
-  const imgUri = toImageDataUri(analysis.imagePath);
+  const imgUri = await toImageDataUri(analysis.imagePath);
 
   const doc = (
     <Document>
@@ -197,6 +197,8 @@ export async function buildPatientFilePdf(
   analyses: PdfAnalysisItem[],
   fileReportId: string,
 ): Promise<Buffer> {
+  const imgUris = await Promise.all(analyses.map((a) => toImageDataUri(a.imagePath)));
+
   const doc = (
     <Document>
       <Page size="A4" style={styles.page}>
@@ -233,8 +235,8 @@ export async function buildPatientFilePdf(
         </View>
 
         <Text style={styles.sectionTitle}>Chronological Analyses Timeline</Text>
-        {analyses.map((a) => {
-          const imgUri = toImageDataUri(a.imagePath);
+        {analyses.map((a, idx) => {
+          const imgUri = imgUris[idx] ?? null;
           return (
             <View key={a.reportId} style={styles.card} wrap={false}>
               <View style={{ flexDirection: "row" }}>
