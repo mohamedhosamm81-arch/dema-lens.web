@@ -1,0 +1,264 @@
+{
+  "numClasses": 31,
+  "preprocessing": {
+    "imageProcessor": "BitImageProcessor",
+    "colorOrder": "RGB",
+    "resizeShortestEdge": 256,
+    "resample": "bicubic",
+    "cropWidth": 224,
+    "cropHeight": 224,
+    "rescaleFactor": 0.00392156862745098,
+    "mean": [0.485, 0.456, 0.406],
+    "std": [0.229, 0.224, 0.225]
+  },
+  "labels": [
+    {
+      "index": 0,
+      "id": "Basal Cell Carcinoma",
+      "displayName": "Basal Cell Carcinoma",
+      "riskLevel": "high",
+      "riskBadge": "Malignant",
+      "summary": "Common skin cancer that grows slowly and rarely spreads, but needs prompt medical treatment."
+    },
+    {
+      "index": 1,
+      "id": "Darier_s Disease",
+      "displayName": "Darier's Disease",
+      "riskLevel": "medium",
+      "riskBadge": "Monitor",
+      "summary": "Genetic skin condition causing rough bumps; requires dermatology management."
+    },
+    {
+      "index": 2,
+      "id": "Epidermolysis Bullosa Pruriginosa",
+      "displayName": "Epidermolysis Bullosa Pruriginosa",
+      "riskLevel": "medium",
+      "riskBadge": "Monitor",
+      "summary": "Rare blistering skin disorder; consult a dermatologist for ongoing care."
+    },
+    {
+      "index": 3,
+      "id": "Hailey-Hailey Disease",
+      "displayName": "Hailey-Hailey Disease",
+      "riskLevel": "medium",
+      "riskBadge": "Monitor",
+      "summary": "Inherited blistering condition typically in skin folds; benefits from specialist care."
+    },
+    {
+      "index": 4,
+      "id": "Herpes Simplex",
+      "displayName": "Herpes Simplex",
+      "riskLevel": "medium",
+      "riskBadge": "Monitor",
+      "summary": "Viral skin infection causing localized blisters; discuss antiviral options with a clinician."
+    },
+    {
+      "index": 5,
+      "id": "Impetigo",
+      "displayName": "Impetigo",
+      "riskLevel": "medium",
+      "riskBadge": "Monitor",
+      "summary": "Contagious bacterial skin infection; usually treated with prescription topical or oral antibiotics."
+    },
+    {
+      "index": 6,
+      "id": "Larva Migrans",
+      "displayName": "Larva Migrans",
+      "riskLevel": "medium",
+      "riskBadge": "Monitor",
+      "summary": "Parasitic skin rash causing winding tracks; requires medical anti-parasitic treatment."
+    },
+    {
+      "index": 7,
+      "id": "Leprosy Borderline",
+      "displayName": "Leprosy (Borderline)",
+      "riskLevel": "high",
+      "riskBadge": "Needs review",
+      "summary": "Chronic bacterial infection affecting skin and nerves; prompt specialist treatment prevents nerve damage."
+    },
+    {
+      "index": 8,
+      "id": "Leprosy Lepromatous",
+      "displayName": "Leprosy (Lepromatous)",
+      "riskLevel": "high",
+      "riskBadge": "Needs review",
+      "summary": "Chronic bacterial infection affecting skin and nerves; prompt specialist treatment prevents nerve damage."
+    },
+    {
+      "index": 9,
+      "id": "Leprosy Tuberculoid",
+      "displayName": "Leprosy (Tuberculoid)",
+      "riskLevel": "high",
+      "riskBadge": "Needs review",
+      "summary": "Chronic bacterial infection affecting skin and nerves; prompt specialist treatment prevents nerve damage."
+    },
+    {
+      "index": 10,
+      "id": "Lichen Planus",
+      "displayName": "Lichen Planus",
+      "riskLevel": "medium",
+      "riskBadge": "Monitor",
+      "summary": "Inflammatory rash causing flat, purplish itchy bumps; consult a clinician if persistent."
+    },
+    {
+      "index": 11,
+      "id": "Lupus Erythematosus Chronicus Discoides",
+      "displayName": "Discoid Lupus Erythematosus",
+      "riskLevel": "high",
+      "riskBadge": "Needs review",
+      "summary": "Autoimmune skin condition causing scaly plaques; needs rheumatology or dermatology evaluation."
+    },
+    {
+      "index": 12,
+      "id": "Melanoma",
+      "displayName": "Melanoma",
+      "riskLevel": "high",
+      "riskBadge": "Malignant",
+      "summary": "Serious form of skin cancer where early detection is critical. See a dermatologist promptly."
+    },
+    {
+      "index": 13,
+      "id": "Molluscum Contagiosum",
+      "displayName": "Molluscum Contagiosum",
+      "riskLevel": "low",
+      "riskBadge": "Benign",
+      "summary": "Common benign viral skin bumps that often resolve on their own."
+    },
+    {
+      "index": 14,
+      "id": "Mycosis Fungoides",
+      "displayName": "Mycosis Fungoides",
+      "riskLevel": "high",
+      "riskBadge": "Malignant",
+      "summary": "Cutaneous T-cell lymphoma requiring prompt specialist evaluation and biopsy."
+    },
+    {
+      "index": 15,
+      "id": "Neurofibromatosis",
+      "displayName": "Neurofibromatosis",
+      "riskLevel": "medium",
+      "riskBadge": "Monitor",
+      "summary": "Genetic condition causing skin growths and pigment spots; monitor with a doctor."
+    },
+    {
+      "index": 16,
+      "id": "Papilomatosis Confluentes And Reticulate",
+      "displayName": "Confluent & Reticulated Papillomatosis",
+      "riskLevel": "low",
+      "riskBadge": "Benign",
+      "summary": "Benign scaly skin patches typically on the torso; treatable with dermatologic care."
+    },
+    {
+      "index": 17,
+      "id": "Pediculosis Capitis",
+      "displayName": "Pediculosis Capitis",
+      "riskLevel": "low",
+      "riskBadge": "Treatable",
+      "summary": "Scalp infestation treatable with over-the-counter or prescribed medicated washes."
+    },
+    {
+      "index": 18,
+      "id": "Pityriasis Rosea",
+      "displayName": "Pityriasis Rosea",
+      "riskLevel": "low",
+      "riskBadge": "Benign",
+      "summary": "Self-limiting rash that typically resolves within several weeks."
+    },
+    {
+      "index": 19,
+      "id": "Porokeratosis Actinic",
+      "displayName": "Actinic Porokeratosis",
+      "riskLevel": "medium",
+      "riskBadge": "Pre-cancer",
+      "summary": "Sun-related keratinization disorder that should be monitored by a dermatologist."
+    },
+    {
+      "index": 20,
+      "id": "Psoriasis",
+      "displayName": "Psoriasis",
+      "riskLevel": "medium",
+      "riskBadge": "Monitor",
+      "summary": "Chronic immune-mediated inflammatory condition causing scaly plaques."
+    },
+    {
+      "index": 21,
+      "id": "Tinea Corporis",
+      "displayName": "Tinea Corporis",
+      "riskLevel": "low",
+      "riskBadge": "Treatable",
+      "summary": "Superficial fungal ringworm infection usually responsive to antifungal creams."
+    },
+    {
+      "index": 22,
+      "id": "Tinea Nigra",
+      "displayName": "Tinea Nigra",
+      "riskLevel": "low",
+      "riskBadge": "Benign",
+      "summary": "Harmless superficial fungal dark patch; easily confirmed and treated by a clinician."
+    },
+    {
+      "index": 23,
+      "id": "Tungiasis",
+      "displayName": "Tungiasis",
+      "riskLevel": "medium",
+      "riskBadge": "Monitor",
+      "summary": "Localized parasitic skin lesion; needs safe clinical removal and care."
+    },
+    {
+      "index": 24,
+      "id": "actinic keratosis",
+      "displayName": "Actinic keratosis",
+      "riskLevel": "medium",
+      "riskBadge": "Pre-cancer",
+      "summary": "Rough, sun-damaged spot that can occasionally progress to squamous cell carcinoma."
+    },
+    {
+      "index": 25,
+      "id": "dermatofibroma",
+      "displayName": "Dermatofibroma",
+      "riskLevel": "low",
+      "riskBadge": "Benign",
+      "summary": "Common harmless firm skin nodule, often following a minor injury."
+    },
+    {
+      "index": 26,
+      "id": "nevus",
+      "displayName": "Common nevus",
+      "riskLevel": "low",
+      "riskBadge": "Benign",
+      "summary": "Common benign mole. Monitor over time for any ABCDE changes."
+    },
+    {
+      "index": 27,
+      "id": "pigmented benign keratosis",
+      "displayName": "Pigmented benign keratosis",
+      "riskLevel": "low",
+      "riskBadge": "Benign",
+      "summary": "Non-cancerous pigmented skin growth such as a solar lentigo or seborrheic keratosis."
+    },
+    {
+      "index": 28,
+      "id": "seborrheic keratosis",
+      "displayName": "Seborrheic keratosis",
+      "riskLevel": "low",
+      "riskBadge": "Benign",
+      "summary": "Very common, harmless wart-like or waxy skin growth."
+    },
+    {
+      "index": 29,
+      "id": "squamous cell carcinoma",
+      "displayName": "Squamous cell carcinoma",
+      "riskLevel": "high",
+      "riskBadge": "Malignant",
+      "summary": "Common skin cancer that can spread if untreated. Schedule a prompt dermatology exam."
+    },
+    {
+      "index": 30,
+      "id": "vascular lesion",
+      "displayName": "Vascular lesion",
+      "riskLevel": "low",
+      "riskBadge": "Benign",
+      "summary": "Blood-vessel skin spot such as a cherry angioma; monitor if bleeding or changing."
+    }
+  ]
+}

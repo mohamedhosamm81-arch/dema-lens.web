@@ -1,0 +1,29 @@
+# Secrets & credentials (NEVER commit)
+.env
+.env.local
+.env.*.local
+ADMIN_CREDENTIALS.md
+web/ADMIN_CREDENTIALS.md
+
+# Local medical image storage
+storage/
+web/storage/
+
+# Dependencies & build artifacts
+node_modules/
+web/node_modules/
+web/.next/
+web/out/
+web/playwright-report/
+web/test-results/
+.venv/
+inference/.venv/
+__pycache__/
+*.pyc
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Large TFLite model (>100MB GitHub limit without Git LFS)
+*.tflite

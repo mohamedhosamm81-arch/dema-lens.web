@@ -1,0 +1,139 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  DOCTOR
+  ADMIN
+}
+
+enum ReviewStatus {
+  PENDING
+  CONFIRMED
+  OVERRIDDEN
+}
+
+model User {
+  id                 String     @id @default(cuid())
+  email              String     @unique
+  name               String
+  specialty          String     @default("Dermatology")
+  role               Role       @default(DOCTOR)
+  passwordHash       String
+  isActive           Boolean    @default(true)
+  mustChangePassword Boolean    @default(true)
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  sessions           Session[]
+  patients           Patient[]  @relation("DoctorPatients")
+  analyses           Analysis[] @relation("DoctorAnalyses")
+  reviewedAnalyses   Analysis[] @relation("ReviewerAnalyses")
+  auditLogs          AuditLog[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model LoginAttempt {
+  id           String    @id @default(cuid())
+  key          String    @unique
+  count        Int       @default(0)
+  windowStart  DateTime  @default(now())
+  blockedUntil DateTime?
+}
+
+model Patient {
+  id            String     @id @default(cuid())
+  mrn           String     @unique
+  fullName      String
+  age           Int?
+  sex           String?
+  skinToneIndex Int        @default(2)
+  notes         String?
+  isArchived    Boolean    @default(false)
+  doctorId      String
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  doctor        User       @relation("DoctorPatients", fields: [doctorId], references: [id])
+  analyses      Analysis[]
+
+  @@index([doctorId, isArchived])
+  @@index([fullName])
+}
+
+model Analysis {
+  id                  String       @id @default(cuid())
+  reportId            String       @unique
+  patientId           String
+  doctorId            String
+  bodyLocation        String
+  imagePath           String
+  aiTopClassIndex     Int
+  aiTopLabel          String
+  aiConfidence        Float
+  aiRiskLevel         String
+  aiPredictionsJson   Json
+  attentionMapJson    Json?
+  isUncertain         Boolean      @default(false)
+  modelVersion        String
+  inferenceMs         Int          @default(0)
+  reviewStatus        ReviewStatus @default(PENDING)
+  doctorDecisionLabel String?
+  doctorNotes         String?
+  reviewedAt          DateTime?
+  reviewedById        String?
+  createdAt           DateTime     @default(now())
+
+  patient             Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor              User         @relation("DoctorAnalyses", fields: [doctorId], references: [id])
+  reviewedBy          User?        @relation("ReviewerAnalyses", fields: [reviewedById], references: [id])
+
+  @@index([patientId, createdAt])
+  @@index([doctorId, reviewStatus])
+  @@index([patientId, bodyLocation])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorId     String?
+  actorEmail  String
+  actorRole   String
+  action      String
+  targetType  String
+  targetId    String?
+  detailsJson Json?
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+
+  actor       User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([actorId])
+  @@index([action])
+}
+
+model SystemSetting {
+  id                  String   @id @default("singleton")
+  confidenceThreshold Float    @default(0.50)
+  modelVersion        String   @default("dinov2-31c-v1.0.0")
+  updatedAt           DateTime @updatedAt
+  updatedById         String?
+}
