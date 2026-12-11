@@ -1,4 +1,8 @@
+import { Role } from "@prisma/client";
 import { describe, expect, it } from "vitest";
+import { createSignedSession, verifySignedSession } from "@/lib/auth";
+import { clearUserRevocation, markUserRevoked } from "@/lib/cache";
+import { buildInferenceUrl } from "@/lib/inference";
 import { getSkinLabels } from "@/lib/labels";
 import { hashPassword, validatePasswordStrength, verifyPassword } from "@/lib/password";
 import { buildPatientFilePdf, buildSingleAnalysisPdf } from "@/lib/pdf-reports";
@@ -85,5 +89,51 @@ describe("PDF Export (@react-pdf/renderer)", () => {
     const fileBuf = await buildPatientFilePdf(patient, [analysis], "DL-20261210-FFFFFF");
     expect(fileBuf.subarray(0, 5).toString("utf-8")).toBe("%PDF-");
     expect(fileBuf.length).toBeGreaterThan(1000);
+  });
+});
+
+describe("Vercel Service Binding URL (buildInferenceUrl)", () => {
+  it("preserves base path prefixes and handles leading/trailing slashes", () => {
+    const original = process.env.INFERENCE_URL;
+    try {
+      process.env.INFERENCE_URL = "http://localhost:8000";
+      expect(buildInferenceUrl("predict").toString()).toBe("http://localhost:8000/predict");
+
+      process.env.INFERENCE_URL = "https://internal.vercel.app/_svc/inference";
+      expect(buildInferenceUrl("predict").toString()).toBe(
+        "https://internal.vercel.app/_svc/inference/predict",
+      );
+
+      process.env.INFERENCE_URL = "https://internal.vercel.app/_svc/inference/";
+      expect(buildInferenceUrl("/health").toString()).toBe(
+        "https://internal.vercel.app/_svc/inference/health",
+      );
+    } finally {
+      if (original === undefined) {
+        delete process.env.INFERENCE_URL;
+      } else {
+        process.env.INFERENCE_URL = original;
+      }
+    }
+  });
+});
+
+describe("Stateless Signed Sessions & Revocation", () => {
+  it("verifies signed tokens and rejects tampered or revoked tokens", () => {
+    const user = {
+      id: "usr-stateless-1",
+      email: "dr.karim",
+      name: "Dr. Karim",
+      specialty: "Dermatology",
+      role: Role.DOCTOR,
+      mustChangePassword: false,
+    };
+    const { rawToken } = createSignedSession(user);
+    expect(verifySignedSession(rawToken)?.id).toBe("usr-stateless-1");
+    expect(verifySignedSession(`${rawToken}tamper`)).toBeNull();
+
+    markUserRevoked("usr-stateless-1");
+    expect(verifySignedSession(rawToken)).toBeNull();
+    clearUserRevocation("usr-stateless-1");
   });
 });

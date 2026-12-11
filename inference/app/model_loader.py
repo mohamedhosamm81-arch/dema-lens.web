@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import threading
 import time
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -91,6 +93,33 @@ class LoadedModel:
         }
 
 
+def _ensure_model_file(model_path: str) -> str:
+    """Return local TFLite path, downloading from MODEL_URL on cold start if missing."""
+    target = Path(model_path)
+    if target.exists():
+        return str(target)
+
+    model_url = os.getenv("MODEL_URL", "").strip()
+    if not model_url:
+        return str(target)
+
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        dest = target
+    except OSError:
+        dest = Path("/tmp/skin_classifier.tflite")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+
+    if dest.exists():
+        return str(dest)
+
+    tmp_dest = dest.with_suffix(".tflite.tmp")
+    with urllib.request.urlopen(model_url, timeout=120) as resp, open(tmp_dest, "wb") as out:
+        shutil.copyfileobj(resp, out, length=1024 * 1024)
+    os.replace(tmp_dest, dest)
+    return str(dest)
+
+
 def load_model_from_env() -> LoadedModel:
     model_path = os.getenv("MODEL_PATH", str(Path(__file__).resolve().parent.parent / "model" / "skin_classifier.tflite"))
     labels_path = os.getenv("LABELS_PATH", str(Path(__file__).resolve().parent.parent / "model" / "labels.json"))
@@ -103,7 +132,8 @@ def load_model_from_env() -> LoadedModel:
     num_classes = len(labels)
     preprocessing = meta.get("preprocessing", {})
 
-    interpreter = _load_tflite_interpreter(model_path)
+    resolved_model_path = _ensure_model_file(model_path)
+    interpreter = _load_tflite_interpreter(resolved_model_path)
     interpreter.allocate_tensors()
 
     input_details = interpreter.get_input_details()

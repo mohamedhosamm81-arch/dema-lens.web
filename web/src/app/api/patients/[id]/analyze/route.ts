@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import { requireApiSession, requirePatientAccess } from "@/lib/auth";
-import { extractClientIp, writeAuditLog } from "@/lib/audit";
+import { enqueueAuditLog, extractClientIp } from "@/lib/audit";
+import { invalidateCache } from "@/lib/cache";
+import { buildInferenceUrl } from "@/lib/inference";
 import { prisma } from "@/lib/prisma";
 import { generateReportId } from "@/lib/report-id";
+import { getSystemSettings } from "@/lib/settings-cache";
 import { saveScanImage } from "@/lib/storage";
 
 interface PredictionItem {
@@ -24,6 +27,48 @@ interface InferenceResponse {
   modelVersion: string;
 }
 
+async function fetchInferenceWithRetry(
+  url: URL,
+  buffer: Buffer,
+  mimeType: string,
+  filename: string,
+  confidenceThreshold: number,
+  inferenceKey: string,
+): Promise<Response> {
+  const maxAttempts = 2;
+  let lastErr: unknown;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const forward = new FormData();
+    forward.append(
+      "file",
+      new Blob([new Uint8Array(buffer)], { type: mimeType }),
+      filename,
+    );
+    forward.append("confidence_threshold", String(confidenceThreshold));
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: inferenceKey ? { "X-Inference-Key": inferenceKey } : undefined,
+        body: forward,
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (res.status < 500 || attempt === maxAttempts) {
+        return res;
+      }
+    } catch (err) {
+      clearTimeout(timer);
+      lastErr = err;
+      if (attempt === maxAttempts) throw err;
+    }
+  }
+  throw lastErr;
+}
+
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> },
@@ -33,10 +78,15 @@ export async function POST(
   const { id: patientId } = await context.params;
   const ip = extractClientIp(request.headers);
 
-  const access = await requirePatientAccess(patientId, auth.user, ip);
+  // Run form parse, patient access check, and cached system settings in parallel
+  const [formData, access, setting] = await Promise.all([
+    request.formData(),
+    requirePatientAccess(patientId, auth.user, ip),
+    getSystemSettings(),
+  ]);
+
   if ("error" in access) return access.error;
 
-  const formData = await request.formData();
   const bodyLocation = String(formData.get("bodyLocation") ?? "").trim();
   const files = formData.getAll("files").filter((f): f is File => f instanceof File);
 
@@ -47,9 +97,7 @@ export async function POST(
     return NextResponse.json({ error: "At least one lesion image is required." }, { status: 400 });
   }
 
-  const setting = await prisma.systemSetting.findUnique({ where: { id: "singleton" } });
-  const confidenceThreshold = setting?.confidenceThreshold ?? 0.5;
-  const inferenceUrl = process.env.INFERENCE_URL || "http://localhost:8000";
+  const confidenceThreshold = setting.confidenceThreshold;
   const inferenceKey = process.env.INFERENCE_API_KEY || "";
 
   const createdAnalyses = [];
@@ -57,19 +105,14 @@ export async function POST(
   for (const file of files) {
     const { relativePath, buffer } = await saveScanImage(file);
 
-    const forward = new FormData();
-    forward.append(
-      "file",
-      new Blob([new Uint8Array(buffer)], { type: file.type || "image/jpeg" }),
+    const res = await fetchInferenceWithRetry(
+      buildInferenceUrl("predict"),
+      buffer,
+      file.type || "image/jpeg",
       file.name || "scan.jpg",
+      confidenceThreshold,
+      inferenceKey,
     );
-    forward.append("confidence_threshold", String(confidenceThreshold));
-
-    const res = await fetch(`${inferenceUrl}/predict`, {
-      method: "POST",
-      headers: inferenceKey ? { "X-Inference-Key": inferenceKey } : undefined,
-      body: forward,
-    });
 
     if (!res.ok) {
       const errText = await res.text();
@@ -81,7 +124,7 @@ export async function POST(
 
     const pred = (await res.json()) as InferenceResponse;
     const top1 = pred.top3[0];
-    const modelVersion = setting?.modelVersion || pred.modelVersion || "dinov2-31c-v1.0.0";
+    const modelVersion = setting.modelVersion || pred.modelVersion || "dinov2-31c-v1.0.0";
 
     const analysis = await prisma.analysis.create({
       data: {
@@ -102,7 +145,7 @@ export async function POST(
       },
     });
 
-    await writeAuditLog({
+    enqueueAuditLog({
       actorId: auth.user.id,
       actorEmail: auth.user.email,
       actorRole: auth.user.role,
@@ -124,6 +167,12 @@ export async function POST(
       allPredictions: pred.allPredictions,
     });
   }
+
+  invalidateCache(`patients:list:${access.patient.doctorId}`);
+  invalidateCache("patients:list:ADMIN");
+  invalidateCache(`doctor:dash:${access.patient.doctorId}`);
+  invalidateCache(`pdf:patient:${patientId}`);
+  invalidateCache("admin:analytics");
 
   return NextResponse.json({ analyses: createdAnalyses }, { status: 201 });
 }

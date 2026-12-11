@@ -16,6 +16,9 @@ web/.next/
 web/out/
 web/playwright-report/
 web/test-results/
+.vercel/
+web/.vercel/
+*.tsbuildinfo
 .venv/
 inference/.venv/
 __pycache__/

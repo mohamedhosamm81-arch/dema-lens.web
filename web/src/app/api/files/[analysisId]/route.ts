@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { requireApiSession, requirePatientAccess } from "@/lib/auth";
-import { extractClientIp, writeAuditLog } from "@/lib/audit";
+import { requireApiSession } from "@/lib/auth";
+import { enqueueAuditLog, extractClientIp } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { readScanImage } from "@/lib/storage";
 
@@ -13,20 +13,39 @@ export async function GET(
   const { analysisId } = await context.params;
   const ip = extractClientIp(request.headers);
 
-  const analysis = await prisma.analysis.findUnique({ where: { id: analysisId } });
+  // Single query checking both image path & doctor ownership
+  const analysis = await prisma.analysis.findUnique({
+    where: { id: analysisId },
+    select: {
+      id: true,
+      patientId: true,
+      imagePath: true,
+      patient: { select: { doctorId: true } },
+    },
+  });
   if (!analysis) {
     return NextResponse.json({ error: "Image not found" }, { status: 404 });
   }
 
-  const access = await requirePatientAccess(analysis.patientId, auth.user, ip);
-  if ("error" in access) return access.error;
+  if (auth.user.role === "DOCTOR" && analysis.patient.doctorId !== auth.user.id) {
+    enqueueAuditLog({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      actorRole: auth.user.role,
+      action: "UNAUTHORIZED_PATIENT_ACCESS",
+      targetType: "Patient",
+      targetId: analysis.patientId,
+      ipAddress: ip,
+    });
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   const file = readScanImage(analysis.imagePath);
   if (!file) {
     return NextResponse.json({ error: "File missing from storage" }, { status: 404 });
   }
 
-  await writeAuditLog({
+  enqueueAuditLog({
     actorId: auth.user.id,
     actorEmail: auth.user.email,
     actorRole: auth.user.role,
@@ -40,7 +59,7 @@ export async function GET(
     status: 200,
     headers: {
       "Content-Type": file.mimeType,
-      "Cache-Control": "private, max-age=300",
+      "Cache-Control": "private, max-age=3600, immutable",
     },
   });
 }

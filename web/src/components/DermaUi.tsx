@@ -86,7 +86,7 @@ export function AiFocusOverlay({
   return (
     <div className="relative aspect-square w-full overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface-2)]">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={imageUrl} alt={alt} className="h-full w-full object-cover" />
+      <img src={imageUrl} alt={alt} loading="lazy" className="h-full w-full object-cover" />
       {showHeatmap && attentionGrid && attentionGrid.length === 256 && (
         <div
           aria-label="AI focus heatmap overlay"

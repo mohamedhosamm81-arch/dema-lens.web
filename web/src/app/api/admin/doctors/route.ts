@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { Role } from "@prisma/client";
 import { requireApiSession } from "@/lib/auth";
-import { extractClientIp, writeAuditLog } from "@/lib/audit";
+import { enqueueAuditLog, extractClientIp } from "@/lib/audit";
+import { invalidateCache } from "@/lib/cache";
 import { hashPassword } from "@/lib/password";
 import { prisma } from "@/lib/prisma";
 
@@ -81,7 +82,8 @@ export async function POST(request: Request) {
     },
   });
 
-  await writeAuditLog({
+  invalidateCache("admin:analytics");
+  enqueueAuditLog({
     actorId: auth.user.id,
     actorEmail: auth.user.email,
     actorRole: auth.user.role,

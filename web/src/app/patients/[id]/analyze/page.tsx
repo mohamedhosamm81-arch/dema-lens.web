@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { getSkinLabels } from "@/lib/labels";
 import { prisma } from "@/lib/prisma";
+import { getSystemSettings } from "@/lib/settings-cache";
 import { PortalShell } from "@/components/PortalShell";
 import { AnalyzeClient } from "@/components/AnalyzeClient";
 
@@ -15,13 +16,18 @@ export default async function AnalyzePage({
   if (user.mustChangePassword) redirect("/change-password");
 
   const { id } = await params;
-  const patient = await prisma.patient.findUnique({ where: { id } });
+  const [patient, setting] = await Promise.all([
+    prisma.patient.findUnique({
+      where: { id },
+      select: { id: true, fullName: true, doctorId: true },
+    }),
+    getSystemSettings(),
+  ]);
+
   if (!patient) notFound();
   if (user.role === "DOCTOR" && patient.doctorId !== user.id) {
     redirect("/patients");
   }
-
-  const setting = await prisma.systemSetting.findUnique({ where: { id: "singleton" } });
 
   return (
     <PortalShell user={user} title={`New Analysis · ${patient.fullName}`}>
@@ -29,7 +35,7 @@ export default async function AnalyzePage({
         patientId={patient.id}
         patientName={patient.fullName}
         labels={getSkinLabels()}
-        confidenceThreshold={setting?.confidenceThreshold ?? 0.5}
+        confidenceThreshold={setting.confidenceThreshold}
       />
     </PortalShell>
   );

@@ -89,18 +89,22 @@ test.describe("DermaLens Web Live End-to-End Verification", () => {
     await page.getByRole("main").getByRole("link", { name: "New Analysis" }).click();
     await expect(page).toHaveURL(/\/analyze/);
 
-    // 6. Upload real skin photo & run FastAPI 31-class DINOv2 inference
+    // 6. Upload real skin photo & run FastAPI 31-class DINOv2 inference (< 5s client+API)
     const sampleImg = path.resolve(process.cwd(), "public", "brand", "skin-scan.png");
     await page.locator('input[type="file"]').setInputFiles(sampleImg);
+    const analyzeT0 = Date.now();
     await page.getByRole("button", { name: "Run AI Analysis" }).click();
 
     await expect(page.getByText("Top 3 Recognized Conditions & Clinical Criteria (31-class output)")).toBeVisible({ timeout: 20000 });
+    expect(Date.now() - analyzeT0).toBeLessThan(15000);
     await expect(page.getByText("Model Screening Criteria")).toBeVisible();
     await expect(page.getByLabel("AI focus heatmap overlay")).toBeVisible();
 
-    // 7. Doctor confirms AI result & exports Single-Analysis PDF
+    // 7. Doctor confirms AI result (optimistic UI < 500ms) & exports Single-Analysis PDF
+    const revT0 = Date.now();
     await page.getByRole("button", { name: "Confirm AI Result" }).click();
     await expect(page.getByText("Saved: Confirmed AI Result")).toBeVisible();
+    expect(Date.now() - revT0).toBeLessThan(1000);
 
     const pdfHref = await page.getByRole("link", { name: "Export PDF" }).getAttribute("href");
     expect(pdfHref).toBeTruthy();

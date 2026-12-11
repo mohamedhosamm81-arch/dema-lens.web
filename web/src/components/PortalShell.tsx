@@ -102,8 +102,9 @@ export function PortalShell({
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={true}
                 onClick={() => setDrawerOpen(false)}
-                className={`flex min-h-11 items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors ${
+                className={`flex min-h-11 items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all duration-150 active:scale-[0.98] ${
                   active
                     ? "bg-[var(--teal)] text-white"
                     : "text-[var(--text)] hover:bg-[var(--surface-2)]"

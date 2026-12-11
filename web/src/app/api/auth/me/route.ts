@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { requireApiSession } from "@/lib/auth";
-import { extractClientIp, writeAuditLog } from "@/lib/audit";
+import { createSignedSession, requireApiSession, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { enqueueAuditLog, extractClientIp } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
@@ -43,7 +43,16 @@ export async function PATCH(request: Request) {
     },
   });
 
-  await writeAuditLog({
+  const { rawToken, expiresAt } = createSignedSession({
+    id: updated.id,
+    email: updated.email,
+    name: updated.name,
+    specialty: updated.specialty,
+    role: updated.role,
+    mustChangePassword: updated.mustChangePassword,
+  });
+
+  enqueueAuditLog({
     actorId: auth.user.id,
     actorEmail: auth.user.email,
     actorRole: auth.user.role,
@@ -53,5 +62,13 @@ export async function PATCH(request: Request) {
     ipAddress: ip,
   });
 
-  return NextResponse.json({ user: updated });
+  const res = NextResponse.json({ user: updated });
+  res.cookies.set(SESSION_COOKIE_NAME, rawToken, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.VERCEL === "1" || (process.env.APP_BASE_URL || "").startsWith("https://"),
+    path: "/",
+    expires: expiresAt,
+  });
+  return res;
 }

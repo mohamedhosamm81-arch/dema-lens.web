@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { requireApiSession } from "@/lib/auth";
-import { extractClientIp, writeAuditLog } from "@/lib/audit";
+import { createSignedSession, requireApiSession, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { enqueueAuditLog, extractClientIp } from "@/lib/audit";
 import { hashPassword, validatePasswordStrength, verifyPassword } from "@/lib/password";
 import { prisma } from "@/lib/prisma";
 
@@ -35,7 +35,16 @@ export async function POST(request: Request) {
     data: { passwordHash: newHash, mustChangePassword: false },
   });
 
-  await writeAuditLog({
+  const { rawToken, expiresAt } = createSignedSession({
+    id: dbUser.id,
+    email: dbUser.email,
+    name: dbUser.name,
+    specialty: dbUser.specialty,
+    role: dbUser.role,
+    mustChangePassword: false,
+  });
+
+  enqueueAuditLog({
     actorId: dbUser.id,
     actorEmail: dbUser.email,
     actorRole: dbUser.role,
@@ -45,5 +54,13 @@ export async function POST(request: Request) {
     ipAddress: ip,
   });
 
-  return NextResponse.json({ ok: true, role: dbUser.role });
+  const res = NextResponse.json({ ok: true, role: dbUser.role });
+  res.cookies.set(SESSION_COOKIE_NAME, rawToken, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.VERCEL === "1" || (process.env.APP_BASE_URL || "").startsWith("https://"),
+    path: "/",
+    expires: expiresAt,
+  });
+  return res;
 }

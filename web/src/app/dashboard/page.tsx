@@ -2,9 +2,68 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowRight, Clock, FileCheck2, ScanLine, Users } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
+import { getCached, setCached } from "@/lib/cache";
 import { prisma } from "@/lib/prisma";
 import { PortalShell } from "@/components/PortalShell";
 import { MedicalDisclaimerBanner, RiskBadge } from "@/components/DermaUi";
+
+interface DashboardData {
+  myPatientsCount: number;
+  pendingReviews: Array<{
+    id: string;
+    bodyLocation: string;
+    aiTopLabel: string;
+    aiConfidence: number;
+    aiRiskLevel: string;
+    patient: { id: string; fullName: string; mrn: string };
+  }>;
+  recentAnalyses: Array<{
+    id: string;
+    bodyLocation: string;
+    aiTopLabel: string;
+    aiConfidence: number;
+    reviewStatus: string;
+    patient: { id: string; fullName: string; mrn: string };
+  }>;
+}
+
+async function getDoctorDashboard(doctorId: string): Promise<DashboardData> {
+  const key = `doctor:dash:${doctorId}`;
+  const hit = getCached<DashboardData>(key);
+  if (hit) return hit;
+
+  const [myPatientsCount, pendingReviews, recentAnalyses] = await Promise.all([
+    prisma.patient.count({ where: { doctorId, isArchived: false } }),
+    prisma.analysis.findMany({
+      where: { doctorId, reviewStatus: "PENDING" },
+      orderBy: { createdAt: "desc" },
+      take: 6,
+      select: {
+        id: true,
+        bodyLocation: true,
+        aiTopLabel: true,
+        aiConfidence: true,
+        aiRiskLevel: true,
+        patient: { select: { id: true, fullName: true, mrn: true } },
+      },
+    }),
+    prisma.analysis.findMany({
+      where: { doctorId },
+      orderBy: { createdAt: "desc" },
+      take: 8,
+      select: {
+        id: true,
+        bodyLocation: true,
+        aiTopLabel: true,
+        aiConfidence: true,
+        reviewStatus: true,
+        patient: { select: { id: true, fullName: true, mrn: true } },
+      },
+    }),
+  ]);
+
+  return setCached(key, { myPatientsCount, pendingReviews, recentAnalyses }, 15 * 1000);
+}
 
 export default async function DoctorDashboardPage() {
   const user = await getCurrentUser();
@@ -12,21 +71,7 @@ export default async function DoctorDashboardPage() {
   if (user.mustChangePassword) redirect("/change-password");
   if (user.role === "ADMIN") redirect("/admin");
 
-  const [myPatientsCount, pendingReviews, recentAnalyses] = await Promise.all([
-    prisma.patient.count({ where: { doctorId: user.id, isArchived: false } }),
-    prisma.analysis.findMany({
-      where: { doctorId: user.id, reviewStatus: "PENDING" },
-      orderBy: { createdAt: "desc" },
-      take: 6,
-      include: { patient: { select: { id: true, fullName: true, mrn: true } } },
-    }),
-    prisma.analysis.findMany({
-      where: { doctorId: user.id },
-      orderBy: { createdAt: "desc" },
-      take: 8,
-      include: { patient: { select: { id: true, fullName: true, mrn: true } } },
-    }),
-  ]);
+  const { myPatientsCount, pendingReviews, recentAnalyses } = await getDoctorDashboard(user.id);
 
   return (
     <PortalShell user={user} title="Clinician Dashboard">

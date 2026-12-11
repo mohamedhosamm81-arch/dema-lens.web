@@ -76,6 +76,7 @@ model Patient {
   analyses      Analysis[]
 
   @@index([doctorId, isArchived])
+  @@index([doctorId, isArchived, updatedAt(sort: Desc)])
   @@index([fullName])
 }
 
@@ -108,6 +109,10 @@ model Analysis {
 
   @@index([patientId, createdAt])
   @@index([doctorId, reviewStatus])
+  @@index([doctorId, createdAt(sort: Desc)])
+  @@index([doctorId, reviewStatus, createdAt(sort: Desc)])
+  @@index([aiRiskLevel])
+  @@index([reviewStatus])
   @@index([patientId, bodyLocation])
 }
 
@@ -128,6 +133,7 @@ model AuditLog {
   @@index([createdAt])
   @@index([actorId])
   @@index([action])
+  @@index([action, createdAt(sort: Desc)])
 }
 
 model SystemSetting {

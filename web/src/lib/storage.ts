@@ -3,7 +3,11 @@ import fs from "node:fs";
 import path from "node:path";
 
 export function getStorageRoot(): string {
-  const envDir = process.env.STORAGE_DIR || path.resolve(process.cwd(), "..", "storage");
+  const defaultDir =
+    process.env.VERCEL === "1"
+      ? path.join("/tmp", "dermalens-storage")
+      : path.resolve(process.cwd(), "..", "storage");
+  const envDir = process.env.STORAGE_DIR || defaultDir;
   const resolved = path.resolve(envDir);
   if (!fs.existsSync(resolved)) {
     fs.mkdirSync(resolved, { recursive: true });

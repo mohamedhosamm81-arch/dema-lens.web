@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { Role } from "@prisma/client";
 import { requireApiSession } from "@/lib/auth";
-import { extractClientIp, writeAuditLog } from "@/lib/audit";
+import { enqueueAuditLog, extractClientIp } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 
 function csvEscape(val: string | null | undefined): string {
@@ -17,17 +17,21 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const format = searchParams.get("format");
   const actionFilter = (searchParams.get("action") ?? "").trim();
+  const page = Math.max(1, Number(searchParams.get("page") ?? 1) || 1);
+  const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit") ?? 50) || 50));
 
-  const where = actionFilter ? { action: actionFilter } : {};
-
-  const logs = await prisma.auditLog.findMany({
-    where,
-    orderBy: { createdAt: "desc" },
-    take: format === "csv" ? 5000 : 200,
-  });
+  const where = actionFilter
+    ? { action: { contains: actionFilter, mode: "insensitive" as const } }
+    : {};
 
   if (format === "csv") {
-    await writeAuditLog({
+    const logs = await prisma.auditLog.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      take: 5000,
+    });
+
+    enqueueAuditLog({
       actorId: auth.user.id,
       actorEmail: auth.user.email,
       actorRole: auth.user.role,
@@ -62,5 +66,31 @@ export async function GET(request: Request) {
     });
   }
 
-  return NextResponse.json({ logs });
+  const [total, logs] = await Promise.all([
+    prisma.auditLog.count({ where }),
+    prisma.auditLog.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: (page - 1) * limit,
+      take: limit,
+      select: {
+        id: true,
+        actorEmail: true,
+        actorRole: true,
+        action: true,
+        targetType: true,
+        targetId: true,
+        ipAddress: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+
+  return NextResponse.json({
+    logs,
+    page,
+    limit,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / limit)),
+  });
 }

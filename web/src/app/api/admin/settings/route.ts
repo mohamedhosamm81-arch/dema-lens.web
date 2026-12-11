@@ -1,23 +1,15 @@
 import { NextResponse } from "next/server";
 import { Role } from "@prisma/client";
 import { requireApiSession } from "@/lib/auth";
-import { extractClientIp, writeAuditLog } from "@/lib/audit";
+import { enqueueAuditLog, extractClientIp } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
+import { getSystemSettings, invalidateSystemSettings } from "@/lib/settings-cache";
 
 export async function GET() {
   const auth = await requireApiSession([Role.ADMIN]);
   if ("error" in auth) return auth.error;
 
-  const settings = await prisma.systemSetting.upsert({
-    where: { id: "singleton" },
-    update: {},
-    create: {
-      id: "singleton",
-      confidenceThreshold: 0.5,
-      modelVersion: process.env.MODEL_VERSION || "dinov2-31c-v1.0.0",
-    },
-  });
-
+  const settings = await getSystemSettings();
   return NextResponse.json({ settings });
 }
 
@@ -61,7 +53,8 @@ export async function PATCH(request: Request) {
     },
   });
 
-  await writeAuditLog({
+  invalidateSystemSettings();
+  enqueueAuditLog({
     actorId: auth.user.id,
     actorEmail: auth.user.email,
     actorRole: auth.user.role,

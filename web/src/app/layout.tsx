@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { AppPreferencesProvider } from "@/components/AppPreferencesProvider";
+import { ToastProvider } from "@/components/ToastProvider";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -21,7 +22,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" data-theme="light" dir="ltr" className={inter.variable}>
       <body className="min-h-screen antialiased">
-        <AppPreferencesProvider>{children}</AppPreferencesProvider>
+        <AppPreferencesProvider>
+          <ToastProvider>{children}</ToastProvider>
+        </AppPreferencesProvider>
       </body>
     </html>
   );

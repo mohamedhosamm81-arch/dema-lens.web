@@ -2,9 +2,12 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, Download, Eye, Info, Upload, UserPlus } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, Check, Download, Eye, Info, Loader2, Upload, UserPlus } from "lucide-react";
+import { compressImageForUpload } from "@/lib/client-image";
 import type { SkinConditionLabel } from "@/lib/labels";
 import { AiFocusOverlay, MedicalDisclaimerBanner, RiskBadge } from "./DermaUi";
+import { useToast } from "./ToastProvider";
 
 interface CreatedAnalysis {
   id: string;
@@ -57,6 +60,9 @@ export function AnalyzeClient({
   labels: SkinConditionLabel[];
   confidenceThreshold?: number;
 }) {
+  const router = useRouter();
+  const { showToast } = useToast();
+
   const [patients, setPatients] = useState<PatientOption[]>(initialPatients);
   const [selectedPatientId, setSelectedPatientId] = useState<string>(
     initialPatientId ?? initialPatients[0]?.id ?? "",
@@ -65,10 +71,13 @@ export function AnalyzeClient({
     !initialPatientId && initialPatients.length === 0,
   );
   const [quickName, setQuickName] = useState("");
+  const [creatingPatient, setCreatingPatient] = useState(false);
 
   const [bodyLocation, setBodyLocation] = useState("Left forearm");
   const [files, setFiles] = useState<File[]>([]);
   const [running, setRunning] = useState(false);
+  const [progressStep, setProgressStep] = useState<string | null>(null);
+  const [progressPct, setProgressPct] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<CreatedAnalysis[]>([]);
   const [showHeatmap, setShowHeatmap] = useState(true);
@@ -76,6 +85,7 @@ export function AnalyzeClient({
   const [overrideLabel, setOverrideLabel] = useState(labels[0]?.displayName ?? "");
   const [notes, setNotes] = useState("");
   const [reviewSaved, setReviewSaved] = useState<Record<string, string>>({});
+  const [savingReviewFor, setSavingReviewFor] = useState<string | null>(null);
 
   const summaryByDisplayName = useMemo(() => {
     const map = new Map<string, SkinConditionLabel>();
@@ -91,29 +101,41 @@ export function AnalyzeClient({
   }, [files]);
 
   async function handleQuickCreatePatient() {
+    if (creatingPatient) return;
     if (!quickName.trim()) {
       setError("Please enter a patient name.");
       return;
     }
     setError(null);
-    const res = await fetch("/api/patients", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fullName: quickName.trim(), skinToneIndex: 2 }),
-    });
-    const data = (await res.json()) as { error?: string; patient?: PatientOption };
-    if (!res.ok || !data.patient) {
-      setError(data.error || "Could not create patient.");
-      return;
+    setCreatingPatient(true);
+    try {
+      const res = await fetch("/api/patients", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fullName: quickName.trim(), skinToneIndex: 2 }),
+      });
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
+      const data = (await res.json()) as { error?: string; patient?: PatientOption };
+      if (!res.ok || !data.patient) {
+        setError(data.error || "Could not create patient.");
+        return;
+      }
+      setPatients((prev) => [data.patient!, ...prev]);
+      setSelectedPatientId(data.patient.id);
+      setQuickName("");
+      setShowQuickPatient(false);
+      showToast(`Created patient ${data.patient.fullName}`, "success");
+    } finally {
+      setCreatingPatient(false);
     }
-    setPatients((prev) => [data.patient!, ...prev]);
-    setSelectedPatientId(data.patient.id);
-    setQuickName("");
-    setShowQuickPatient(false);
   }
 
   async function runAnalysis(e: React.FormEvent) {
     e.preventDefault();
+    if (running) return;
     const activePatientId = initialPatientId ?? selectedPatientId;
     if (!activePatientId) {
       setError("Please select or create a patient first.");
@@ -125,10 +147,18 @@ export function AnalyzeClient({
     }
     setError(null);
     setRunning(true);
+    setProgressStep("Optimizing lesion photo in browser...");
+    setProgressPct(25);
+
     try {
+      const compressed = await Promise.all(files.map((f) => compressImageForUpload(f)));
+
+      setProgressStep("Uploading & running 31-class DINOv2 screening...");
+      setProgressPct(65);
+
       const fd = new FormData();
       fd.append("bodyLocation", bodyLocation);
-      for (const f of files) {
+      for (const f of compressed) {
         fd.append("files", f);
       }
 
@@ -136,38 +166,64 @@ export function AnalyzeClient({
         method: "POST",
         body: fd,
       });
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
       const data = (await res.json()) as { error?: string; analyses?: CreatedAnalysis[] };
       if (!res.ok) {
         setError(data.error || "Analysis failed.");
         return;
       }
+      setProgressPct(100);
       setResults(data.analyses ?? []);
       if (data.analyses?.[0]) {
         setOverrideLabel(data.analyses[0].aiTopLabel);
       }
+      showToast("31-class AI screening complete.", "success");
     } catch {
       setError("Network error while contacting inference service.");
     } finally {
       setRunning(false);
+      setProgressStep(null);
+      setProgressPct(0);
     }
   }
 
   async function saveDecision(analysisId: string, decision: "CONFIRMED" | "OVERRIDDEN") {
-    const res = await fetch(`/api/analyses/${analysisId}/review`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        decision,
-        doctorDecisionLabel: decision === "OVERRIDDEN" ? overrideLabel : undefined,
-        doctorNotes: notes,
-      }),
-    });
-    if (res.ok) {
-      setReviewSaved((prev) => ({
-        ...prev,
-        [analysisId]:
-          decision === "CONFIRMED" ? "Confirmed AI Result" : `Overridden: ${overrideLabel}`,
-      }));
+    if (savingReviewFor) return;
+    setSavingReviewFor(analysisId);
+    const labelText =
+      decision === "CONFIRMED" ? "Confirmed AI Result" : `Overridden: ${overrideLabel}`;
+    // Optimistic feedback
+    setReviewSaved((prev) => ({ ...prev, [analysisId]: labelText }));
+
+    try {
+      const res = await fetch(`/api/analyses/${analysisId}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          decision,
+          doctorDecisionLabel: decision === "OVERRIDDEN" ? overrideLabel : undefined,
+          doctorNotes: notes,
+        }),
+      });
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
+      if (!res.ok) {
+        setReviewSaved((prev) => {
+          const copy = { ...prev };
+          delete copy[analysisId];
+          return copy;
+        });
+        showToast("Could not save review decision.", "error");
+        return;
+      }
+      showToast("Clinician review saved.", "success");
+    } finally {
+      setSavingReviewFor(null);
     }
   }
 
@@ -203,7 +259,7 @@ export function AnalyzeClient({
             <button
               type="button"
               onClick={() => setShowQuickPatient((v) => !v)}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[var(--line)] px-3.5 text-xs font-bold text-[var(--teal)] hover:border-[var(--teal)]"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[var(--line)] px-3.5 text-xs font-bold text-[var(--teal)] hover:border-[var(--teal)] active:scale-95"
             >
               <UserPlus className="h-3.5 w-3.5" />
               {showQuickPatient ? "Choose existing patient" : "Quick add patient"}
@@ -230,10 +286,11 @@ export function AnalyzeClient({
                 />
                 <button
                   type="button"
+                  disabled={creatingPatient}
                   onClick={handleQuickCreatePatient}
-                  className="min-h-11 rounded-full bg-[var(--teal)] px-5 text-sm font-bold text-white hover:bg-[var(--teal-dark)]"
+                  className="min-h-11 rounded-full bg-[var(--teal)] px-5 text-sm font-bold text-white hover:bg-[var(--teal-dark)] disabled:opacity-60"
                 >
-                  Create & Select
+                  {creatingPatient ? "Creating..." : "Create & Select"}
                 </button>
               </div>
             ) : (
@@ -307,7 +364,22 @@ export function AnalyzeClient({
             />
             <div className="text-xs text-[var(--muted)]">
               <div className="font-bold text-[var(--text)]">Ready for 224×224 DINOv2 Screening</div>
-              <div>Make sure the lesion is sharp, centered, and well-lit with minimal glare.</div>
+              <div>Photos are automatically resized & compressed in browser before upload.</div>
+            </div>
+          </div>
+        )}
+
+        {running && progressStep && (
+          <div className="space-y-2 rounded-2xl border border-[var(--teal)]/30 bg-[var(--teal-pale)]/40 p-3.5">
+            <div className="flex items-center gap-2 text-xs font-bold text-[var(--teal-dark)]">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>{progressStep}</span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface)]">
+              <div
+                className="h-full bg-[var(--teal)] transition-all duration-200"
+                style={{ width: `${progressPct}%` }}
+              />
             </div>
           </div>
         )}
@@ -315,8 +387,9 @@ export function AnalyzeClient({
         <button
           type="submit"
           disabled={running}
-          className="min-h-12 rounded-full bg-[var(--teal)] px-7 text-sm font-bold text-white hover:bg-[var(--teal-dark)] disabled:opacity-60"
+          className="inline-flex min-h-12 items-center gap-2 rounded-full bg-[var(--teal)] px-7 text-sm font-bold text-white transition-transform hover:bg-[var(--teal-dark)] active:scale-95 disabled:opacity-60"
         >
+          {running && <Loader2 className="h-4 w-4 animate-spin" />}
           {running ? "Running 31-class DINOv2 analysis..." : "Run AI Analysis"}
         </button>
       </form>
@@ -341,7 +414,7 @@ export function AnalyzeClient({
               <button
                 type="button"
                 onClick={() => setShowHeatmap((v) => !v)}
-                className="flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] text-xs font-bold text-[var(--text)]"
+                className="flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] text-xs font-bold text-[var(--text)] active:scale-95"
               >
                 <Eye className="h-4 w-4 text-[var(--teal)]" />
                 {showHeatmap ? "Hide AI focus map" : "Show AI focus map"}
@@ -460,16 +533,18 @@ export function AnalyzeClient({
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
+                    disabled={savingReviewFor === r.id}
                     onClick={() => saveDecision(r.id, "CONFIRMED")}
-                    className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--green)] px-4 text-xs font-bold text-white"
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--green)] px-4 text-xs font-bold text-white active:scale-95 disabled:opacity-60"
                   >
                     <Check className="h-4 w-4" />
                     Confirm AI Result
                   </button>
                   <button
                     type="button"
+                    disabled={savingReviewFor === r.id}
                     onClick={() => saveDecision(r.id, "OVERRIDDEN")}
-                    className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--teal)] px-4 text-xs font-bold text-white"
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--teal)] px-4 text-xs font-bold text-white active:scale-95 disabled:opacity-60"
                   >
                     Override & Save Notes
                   </button>

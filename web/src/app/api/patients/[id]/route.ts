@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireApiSession, requirePatientAccess } from "@/lib/auth";
-import { extractClientIp, writeAuditLog } from "@/lib/audit";
+import { enqueueAuditLog, extractClientIp } from "@/lib/audit";
+import { invalidateCache } from "@/lib/cache";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(
@@ -12,18 +13,20 @@ export async function GET(
   const { id } = await context.params;
   const ip = extractClientIp(request.headers);
 
-  const access = await requirePatientAccess(id, auth.user, ip);
+  const [access, analyses] = await Promise.all([
+    requirePatientAccess(id, auth.user, ip),
+    prisma.analysis.findMany({
+      where: { patientId: id },
+      orderBy: { createdAt: "desc" },
+      include: {
+        reviewedBy: { select: { id: true, name: true } },
+      },
+    }),
+  ]);
+
   if ("error" in access) return access.error;
 
-  const analyses = await prisma.analysis.findMany({
-    where: { patientId: id },
-    orderBy: { createdAt: "desc" },
-    include: {
-      reviewedBy: { select: { id: true, name: true } },
-    },
-  });
-
-  await writeAuditLog({
+  enqueueAuditLog({
     actorId: auth.user.id,
     actorEmail: auth.user.email,
     actorRole: auth.user.role,
@@ -77,7 +80,11 @@ export async function PATCH(
     },
   });
 
-  await writeAuditLog({
+  invalidateCache(`patients:list:${updated.doctorId}`);
+  invalidateCache("patients:list:ADMIN");
+  invalidateCache(`doctor:dash:${updated.doctorId}`);
+  invalidateCache(`pdf:patient:${id}`);
+  enqueueAuditLog({
     actorId: auth.user.id,
     actorEmail: auth.user.email,
     actorRole: auth.user.role,

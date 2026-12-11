@@ -15,16 +15,30 @@ export default async function PatientFilePage({
   if (user.mustChangePassword) redirect("/change-password");
 
   const { id } = await params;
-  const patient = await prisma.patient.findUnique({ where: { id } });
+  const [patient, analyses] = await Promise.all([
+    prisma.patient.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        mrn: true,
+        fullName: true,
+        age: true,
+        sex: true,
+        skinToneIndex: true,
+        notes: true,
+        doctorId: true,
+      },
+    }),
+    prisma.analysis.findMany({
+      where: { patientId: id },
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
+
   if (!patient) notFound();
   if (user.role === "DOCTOR" && patient.doctorId !== user.id) {
     redirect("/patients");
   }
-
-  const analyses = await prisma.analysis.findMany({
-    where: { patientId: id },
-    orderBy: { createdAt: "desc" },
-  });
 
   const serialized: AnalysisItem[] = analyses.map((a) => ({
     id: a.id,

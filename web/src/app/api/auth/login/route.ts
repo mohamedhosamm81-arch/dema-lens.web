@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/password";
 import { checkLoginRateLimit, clearLoginRateLimit, recordFailedLogin } from "@/lib/rate-limit";
-import { createSession, SESSION_COOKIE_NAME } from "@/lib/auth";
-import { extractClientIp, writeAuditLog } from "@/lib/audit";
+import { createSignedSession, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { enqueueAuditLog, extractClientIp } from "@/lib/audit";
+import { clearUserRevocation } from "@/lib/cache";
 
 export async function POST(request: Request) {
   const ip = extractClientIp(request.headers);
@@ -21,9 +22,15 @@ export async function POST(request: Request) {
   }
 
   const rateKey = `${ip}:${email}`;
-  const limit = await checkLoginRateLimit(rateKey);
+
+  // Run rate-limit lookup and user lookup in parallel (saves 1 full WAN RTT)
+  const [limit, user] = await Promise.all([
+    checkLoginRateLimit(rateKey),
+    prisma.user.findUnique({ where: { email } }),
+  ]);
+
   if (!limit.allowed) {
-    await writeAuditLog({
+    enqueueAuditLog({
       actorEmail: email,
       actorRole: "UNKNOWN",
       action: "LOGIN_RATE_LIMITED",
@@ -36,12 +43,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const user = await prisma.user.findUnique({ where: { email } });
   const valid = user ? await verifyPassword(user.passwordHash, password) : false;
 
   if (!user || !valid) {
     const after = await recordFailedLogin(rateKey);
-    await writeAuditLog({
+    enqueueAuditLog({
       actorId: user?.id ?? null,
       actorEmail: email,
       actorRole: user?.role ?? "UNKNOWN",
@@ -59,7 +65,7 @@ export async function POST(request: Request) {
   }
 
   if (!user.isActive) {
-    await writeAuditLog({
+    enqueueAuditLog({
       actorId: user.id,
       actorEmail: user.email,
       actorRole: user.role,
@@ -73,18 +79,26 @@ export async function POST(request: Request) {
     );
   }
 
-  const [, { rawToken, expiresAt }] = await Promise.all([
-    clearLoginRateLimit(rateKey),
-    createSession(user.id),
-    writeAuditLog({
-      actorId: user.id,
-      actorEmail: user.email,
-      actorRole: user.role,
-      action: "LOGIN_SUCCESS",
-      targetType: "Auth",
-      ipAddress: ip,
-    }),
-  ]);
+  clearUserRevocation(user.id);
+  const { rawToken, expiresAt } = createSignedSession({
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    specialty: user.specialty,
+    role: user.role,
+    mustChangePassword: user.mustChangePassword,
+  });
+
+  // Clear login attempt & write audit in background so sign-in responds immediately
+  void clearLoginRateLimit(rateKey).catch(() => undefined);
+  enqueueAuditLog({
+    actorId: user.id,
+    actorEmail: user.email,
+    actorRole: user.role,
+    action: "LOGIN_SUCCESS",
+    targetType: "Auth",
+    ipAddress: ip,
+  });
 
   const res = NextResponse.json({
     user: {
@@ -100,7 +114,7 @@ export async function POST(request: Request) {
   res.cookies.set(SESSION_COOKIE_NAME, rawToken, {
     httpOnly: true,
     sameSite: "lax",
-    secure: (process.env.APP_BASE_URL || "").startsWith("https://"),
+    secure: process.env.VERCEL === "1" || (process.env.APP_BASE_URL || "").startsWith("https://"),
     path: "/",
     expires: expiresAt,
   });

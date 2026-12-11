@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { ReviewStatus } from "@prisma/client";
-import { requireApiSession, requirePatientAccess } from "@/lib/auth";
-import { extractClientIp, writeAuditLog } from "@/lib/audit";
+import { requireApiSession } from "@/lib/auth";
+import { enqueueAuditLog, extractClientIp } from "@/lib/audit";
+import { invalidateCache } from "@/lib/cache";
 import { prisma } from "@/lib/prisma";
 
 export async function POST(
@@ -13,23 +14,50 @@ export async function POST(
   const { id: analysisId } = await context.params;
   const ip = extractClientIp(request.headers);
 
-  const analysis = await prisma.analysis.findUnique({ where: { id: analysisId } });
-  if (!analysis) {
-    return NextResponse.json({ error: "Analysis not found" }, { status: 404 });
-  }
-
-  const access = await requirePatientAccess(analysis.patientId, auth.user, ip);
-  if ("error" in access) return access.error;
-
   let body: {
     decision?: "CONFIRMED" | "OVERRIDDEN";
     doctorDecisionLabel?: string;
     doctorNotes?: string;
   };
+  let analysis: {
+    id: string;
+    patientId: string;
+    aiTopLabel: string;
+    patient: { doctorId: string };
+  } | null;
+
   try {
-    body = (await request.json()) as typeof body;
+    [body, analysis] = await Promise.all([
+      request.json() as Promise<typeof body>,
+      prisma.analysis.findUnique({
+        where: { id: analysisId },
+        select: {
+          id: true,
+          patientId: true,
+          aiTopLabel: true,
+          patient: { select: { doctorId: true } },
+        },
+      }),
+    ]);
   } catch {
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+  }
+
+  if (!analysis) {
+    return NextResponse.json({ error: "Analysis not found" }, { status: 404 });
+  }
+
+  if (auth.user.role === "DOCTOR" && analysis.patient.doctorId !== auth.user.id) {
+    enqueueAuditLog({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      actorRole: auth.user.role,
+      action: "UNAUTHORIZED_PATIENT_ACCESS",
+      targetType: "Patient",
+      targetId: analysis.patientId,
+      ipAddress: ip,
+    });
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const decision = body.decision === "OVERRIDDEN" ? ReviewStatus.OVERRIDDEN : ReviewStatus.CONFIRMED;
@@ -56,7 +84,14 @@ export async function POST(
     },
   });
 
-  await writeAuditLog({
+  invalidateCache(`patients:list:${analysis.patient.doctorId}`);
+  invalidateCache("patients:list:ADMIN");
+  invalidateCache(`pdf:analysis:${analysisId}`);
+  invalidateCache(`pdf:patient:${analysis.patientId}`);
+  invalidateCache(`doctor:dash:${analysis.patient.doctorId}`);
+  invalidateCache("admin:analytics");
+
+  enqueueAuditLog({
     actorId: auth.user.id,
     actorEmail: auth.user.email,
     actorRole: auth.user.role,

@@ -10,10 +10,23 @@ export default async function AdminAuditPage() {
   if (user.mustChangePassword) redirect("/change-password");
   if (user.role !== "ADMIN") redirect("/dashboard");
 
-  const logs = await prisma.auditLog.findMany({
-    orderBy: { createdAt: "desc" },
-    take: 200,
-  });
+  const [total, logs] = await Promise.all([
+    prisma.auditLog.count(),
+    prisma.auditLog.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 50,
+      select: {
+        id: true,
+        actorEmail: true,
+        actorRole: true,
+        action: true,
+        targetType: true,
+        targetId: true,
+        ipAddress: true,
+        createdAt: true,
+      },
+    }),
+  ]);
 
   return (
     <PortalShell user={user} title="Audit Log">
@@ -28,6 +41,7 @@ export default async function AdminAuditPage() {
           ipAddress: l.ipAddress,
           createdAt: l.createdAt.toISOString(),
         }))}
+        initialTotal={total}
       />
     </PortalShell>
   );

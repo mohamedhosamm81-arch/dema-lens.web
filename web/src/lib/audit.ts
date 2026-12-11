@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 
@@ -25,6 +26,18 @@ export async function writeAuditLog(entry: AuditEntryInput): Promise<void> {
       ipAddress: entry.ipAddress ?? null,
     },
   });
+}
+
+/** Non-blocking audit log writer so response latency never waits on remote DB writes. */
+export function enqueueAuditLog(entry: AuditEntryInput): void {
+  const run = () => {
+    void writeAuditLog(entry).catch(() => undefined);
+  };
+  try {
+    after(run);
+  } catch {
+    run();
+  }
 }
 
 export function extractClientIp(headers: Headers): string {

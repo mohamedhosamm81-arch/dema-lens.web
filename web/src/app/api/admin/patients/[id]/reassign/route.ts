@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { Role } from "@prisma/client";
 import { requireApiSession } from "@/lib/auth";
-import { extractClientIp, writeAuditLog } from "@/lib/audit";
+import { enqueueAuditLog, extractClientIp } from "@/lib/audit";
+import { invalidateCache } from "@/lib/cache";
 import { prisma } from "@/lib/prisma";
 
 export async function POST(
@@ -21,12 +22,14 @@ export async function POST(
   }
 
   const targetDoctorId = body.doctorId ?? "";
-  const doctor = await prisma.user.findUnique({ where: { id: targetDoctorId } });
+  const [doctor, patient] = await Promise.all([
+    prisma.user.findUnique({ where: { id: targetDoctorId } }),
+    prisma.patient.findUnique({ where: { id: patientId } }),
+  ]);
+
   if (!doctor || doctor.role !== Role.DOCTOR || !doctor.isActive) {
     return NextResponse.json({ error: "Active target doctor not found." }, { status: 400 });
   }
-
-  const patient = await prisma.patient.findUnique({ where: { id: patientId } });
   if (!patient) {
     return NextResponse.json({ error: "Patient not found." }, { status: 404 });
   }
@@ -44,7 +47,11 @@ export async function POST(
     return p;
   });
 
-  await writeAuditLog({
+  invalidateCache(`doctor:dash:${previousDoctorId}`);
+  invalidateCache(`doctor:dash:${targetDoctorId}`);
+  invalidateCache(`pdf:patient:${patientId}`);
+
+  enqueueAuditLog({
     actorId: auth.user.id,
     actorEmail: auth.user.email,
     actorRole: auth.user.role,

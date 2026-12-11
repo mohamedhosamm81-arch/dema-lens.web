@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Check, Download, Eye, GitCompare, Plus } from "lucide-react";
 import type { SkinConditionLabel } from "@/lib/labels";
 import { AiFocusOverlay, MedicalDisclaimerBanner, RiskBadge } from "./DermaUi";
+import { useToast } from "./ToastProvider";
 
 export interface AnalysisItem {
   id: string;
@@ -49,12 +50,14 @@ export function PatientFileClient({
   labels: SkinConditionLabel[];
 }) {
   const router = useRouter();
+  const { showToast } = useToast();
   const [analyses, setAnalyses] = useState<AnalysisItem[]>(initialAnalyses);
   const [locationFilter, setLocationFilter] = useState<string>("ALL");
   const [showHeatmapFor, setShowHeatmapFor] = useState<Record<string, boolean>>({});
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [overrideLabel, setOverrideLabel] = useState<string>(labels[0]?.displayName ?? "");
   const [doctorNotes, setDoctorNotes] = useState("");
+  const [savingId, setSavingId] = useState<string | null>(null);
   const [compareMode, setCompareMode] = useState(false);
 
   const locations = useMemo(() => {
@@ -68,16 +71,46 @@ export function PatientFileClient({
   }, [analyses, locationFilter]);
 
   async function submitReview(analysisId: string, decision: "CONFIRMED" | "OVERRIDDEN") {
-    const res = await fetch(`/api/analyses/${analysisId}/review`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        decision,
-        doctorDecisionLabel: decision === "OVERRIDDEN" ? overrideLabel : undefined,
-        doctorNotes,
-      }),
-    });
-    if (res.ok) {
+    if (savingId) return;
+    setSavingId(analysisId);
+    const prevList = analyses;
+    const target = analyses.find((item) => item.id === analysisId);
+    const optimisticLabel = decision === "CONFIRMED" ? target?.aiTopLabel ?? null : overrideLabel;
+
+    // Optimistic update (< 100ms feedback)
+    setAnalyses((prev) =>
+      prev.map((item) =>
+        item.id === analysisId
+          ? {
+              ...item,
+              reviewStatus: decision,
+              doctorDecisionLabel: optimisticLabel,
+              doctorNotes: doctorNotes.trim() || null,
+            }
+          : item,
+      ),
+    );
+    setReviewingId(null);
+
+    try {
+      const res = await fetch(`/api/analyses/${analysisId}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          decision,
+          doctorDecisionLabel: decision === "OVERRIDDEN" ? overrideLabel : undefined,
+          doctorNotes,
+        }),
+      });
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
+      if (!res.ok) {
+        setAnalyses(prevList);
+        showToast("Could not save clinician decision.", "error");
+        return;
+      }
       const data = (await res.json()) as { analysis: AnalysisItem };
       setAnalyses((prev) =>
         prev.map((item) =>
@@ -91,9 +124,10 @@ export function PatientFileClient({
             : item,
         ),
       );
-      setReviewingId(null);
       setDoctorNotes("");
-      router.refresh();
+      showToast("Clinician review saved.", "success");
+    } finally {
+      setSavingId(null);
     }
   }
 
@@ -136,7 +170,7 @@ export function PatientFileClient({
               key={loc}
               type="button"
               onClick={() => setLocationFilter(loc)}
-              className={`min-h-9 rounded-full px-4 text-xs font-bold ${
+              className={`min-h-9 rounded-full px-4 text-xs font-bold active:scale-95 ${
                 locationFilter === loc
                   ? "bg-[var(--teal)] text-white"
                   : "border border-[var(--line)] bg-[var(--surface)] text-[var(--text)]"
@@ -151,7 +185,7 @@ export function PatientFileClient({
           <button
             type="button"
             onClick={() => setCompareMode((v) => !v)}
-            className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-4 text-xs font-bold ${
+            className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-4 text-xs font-bold active:scale-95 ${
               compareMode
                 ? "border-[var(--teal)] bg-[var(--teal-pale)] text-[var(--teal-dark)]"
                 : "border-[var(--line)] bg-[var(--surface)] text-[var(--text)]"
@@ -216,7 +250,7 @@ export function PatientFileClient({
                     onClick={() =>
                       setShowHeatmapFor((prev) => ({ ...prev, [a.id]: !prev[a.id] }))
                     }
-                    className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] text-xs font-bold text-[var(--text)]"
+                    className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] text-xs font-bold text-[var(--text)] active:scale-95"
                   >
                     <Eye className="h-3.5 w-3.5 text-[var(--teal)]" />
                     {showHeatmapFor[a.id] ? "Hide AI focus map" : "Show AI focus map"}
@@ -327,16 +361,18 @@ export function PatientFileClient({
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
+                          disabled={savingId === a.id}
                           onClick={() => submitReview(a.id, "CONFIRMED")}
-                          className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--green)] px-4 text-xs font-bold text-white"
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--green)] px-4 text-xs font-bold text-white active:scale-95"
                         >
                           <Check className="h-3.5 w-3.5" />
                           Confirm AI Result
                         </button>
                         <button
                           type="button"
+                          disabled={savingId === a.id}
                           onClick={() => submitReview(a.id, "OVERRIDDEN")}
-                          className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--teal)] px-4 text-xs font-bold text-white"
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--teal)] px-4 text-xs font-bold text-white active:scale-95"
                         >
                           Save Override & Notes
                         </button>

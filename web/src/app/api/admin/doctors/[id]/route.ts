@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { Role } from "@prisma/client";
 import { requireApiSession } from "@/lib/auth";
-import { extractClientIp, writeAuditLog } from "@/lib/audit";
-import { hashPassword, validatePasswordStrength } from "@/lib/password";
+import { enqueueAuditLog, extractClientIp } from "@/lib/audit";
+import { clearUserRevocation, invalidateCache, markUserRevoked } from "@/lib/cache";
+import { hashPassword } from "@/lib/password";
 import { prisma } from "@/lib/prisma";
 
 export async function PATCH(
@@ -33,19 +34,20 @@ export async function PATCH(
     data.isActive = body.isActive;
     action = body.isActive ? "DOCTOR_REACTIVATE" : "DOCTOR_DEACTIVATE";
     if (!body.isActive) {
-      await prisma.session.deleteMany({ where: { userId: id } });
+      markUserRevoked(id);
+    } else {
+      clearUserRevocation(id);
     }
   }
 
   if (body.resetPassword !== undefined) {
-    const err = validatePasswordStrength(body.resetPassword);
-    if (err) {
-      return NextResponse.json({ error: err }, { status: 400 });
+    if (body.resetPassword.length < 4) {
+      return NextResponse.json({ error: "Password must be at least 4 characters." }, { status: 400 });
     }
     data.passwordHash = await hashPassword(body.resetPassword);
     data.mustChangePassword = true;
     action = "DOCTOR_RESET_PW";
-    await prisma.session.deleteMany({ where: { userId: id } });
+    markUserRevoked(id);
   }
 
   const updated = await prisma.user.update({
@@ -61,7 +63,8 @@ export async function PATCH(
     },
   });
 
-  await writeAuditLog({
+  invalidateCache("admin:analytics");
+  enqueueAuditLog({
     actorId: auth.user.id,
     actorEmail: auth.user.email,
     actorRole: auth.user.role,
